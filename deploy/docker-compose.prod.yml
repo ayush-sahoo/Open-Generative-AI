@@ -1,0 +1,30 @@
+# Production stack: the app (not exposed publicly) behind Caddy, which gets a TLS certificate automatically.
+# Used by deploy/install.sh:  docker compose --project-directory . --env-file .env -f deploy/docker-compose.prod.yml up -d --build
+services:
+  open-generative-ai:
+    build: .
+    env_file: .env
+    environment:
+      - NODE_ENV=production
+    volumes:
+      - director-data:/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on: [open-generative-ai]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN:?set DOMAIN in .env}
+    command: caddy reverse-proxy --from ${DOMAIN} --to open-generative-ai:3000
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  director-data:
+  caddy-data:
+  caddy-config:

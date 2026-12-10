@@ -23,6 +23,18 @@ docker compose up -d --build   # http://localhost:3001/director
 ```
 Put Caddy/Nginx in front for HTTPS. Back up the `director-data` volume.
 
+## One-command production install (Ubuntu/Debian VPS)
+
+Point your domain's DNS A record at the server, then as root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ayush-sahoo/Open-Generative-AI/claude/beautiful-curie-dc2i2x/deploy/install.sh | \
+  DOMAIN=video.example.com MUAPI_API_KEY=your_key bash
+```
+It installs Docker, clones the repo, writes `.env` (generating `DIRECTOR_ADMIN_TOKEN`), and starts the app behind Caddy with automatic HTTPS
+(`deploy/docker-compose.prod.yml`). It prints your URL, the admin token and a ready-to-run invite command. Re-running updates in place.
+Ports 80 and 443 must be open. Once this branch is merged, change `BRANCH` (or the URL) to `main`.
+
 ## Manage invites
 
 ```bash
