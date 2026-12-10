@@ -34,6 +34,7 @@ export async function POST(req) {
   const shots = Math.min(6, Math.max(1, Number(body.shots) || 3));
   runPipeline({
     key,
+    llmKey: process.env.ANTHROPIC_API_KEY,
     dir: path.join(ROOT, id),
     brief,
     style: String(body.style || '').slice(0, 300),

@@ -17,3 +17,22 @@ test('buildSrt spaces captions per shot and skips blanks', () => {
   assert.match(srt, /2\n00:00:20,300 --> 00:00:29,700\nBye/);
   assert.equal(buildSrt([], 10), '');
 });
+
+import { planShotsLLM } from '../lib/director/pipeline.mjs';
+
+const fakeLLM = (text, ok = true) => async () => new Response(ok ? JSON.stringify({ content: [{ type: 'text', text }] }) : 'boom', { status: ok ? 200 : 500 });
+const shot = (i) => ({ intent: 'tense', imagePrompt: `img${i}`, videoPrompt: `dolly in ${i}. SOUND: synth`, caption: `cap${i}` });
+
+test('planShotsLLM parses JSON (even inside prose) and enforces @image1', async () => {
+  const text = `Here you go:\n${JSON.stringify([shot(1), shot(2)])}`;
+  const s = await planShotsLLM({ apiKey: 'k', brief: 'b', count: 2, fetchImpl: fakeLLM(text) });
+  assert.equal(s.length, 2);
+  assert.equal(s[0].videoPrompt, '@image1 dolly in 1. SOUND: synth');
+  assert.equal(s[1].caption, 'cap2');
+});
+
+test('planShotsLLM rejects wrong count, bad JSON, and HTTP errors', async () => {
+  await assert.rejects(planShotsLLM({ apiKey: 'k', brief: 'b', count: 3, fetchImpl: fakeLLM(JSON.stringify([shot(1)])) }), /expected 3/);
+  await assert.rejects(planShotsLLM({ apiKey: 'k', brief: 'b', count: 1, fetchImpl: fakeLLM('no json') }), /no JSON/);
+  await assert.rejects(planShotsLLM({ apiKey: 'k', brief: 'b', count: 1, fetchImpl: fakeLLM('', false) }), /Anthropic 500/);
+});
