@@ -19,6 +19,10 @@ RUN npm run build
 # Production runner
 FROM base AS runner
 ENV NODE_ENV=production
+# ffmpeg is required by the Video Director (/director) to stitch clips
+RUN apk add --no-cache ffmpeg font-dejavu && mkdir -p /data
+ENV DIRECTOR_DATA_DIR=/data
+VOLUME /data
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/node_modules ./node_modules
