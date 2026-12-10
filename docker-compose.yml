@@ -10,4 +10,9 @@ services:
         required: false
     environment:
       - NODE_ENV=production
+    volumes:
+      - director-data:/data   # invite codes, credits, job history and finished videos
     restart: unless-stopped
+
+volumes:
+  director-data:
