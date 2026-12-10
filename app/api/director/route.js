@@ -9,12 +9,30 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const MAX_CONCURRENT = Number(process.env.DIRECTOR_MAX_CONCURRENT) || 2;
+const pending = globalThis.__directorPending || (globalThis.__directorPending = new Map()); // finished jobs whose store write failed; retried until it lands
 const live = globalThis.__directorLive || (globalThis.__directorLive = new Map()); // running jobs (in-memory logs)
 if (!globalThis.__directorRecovered) { globalThis.__directorRecovered = true; recoverInterrupted(); }
 
 const err = (msg, status) => Response.json({ error: msg }, { status });
 const invite = (req) => authInvite(req.headers.get('x-invite-code'));
 const view = (j) => ({ id: j.id, status: j.status, brief: j.brief, cost: j.cost, createdAt: j.createdAt, logs: j.logs, error: j.error });
+
+/** Persist a finished job. On failure keep it readable in `pending` and retry until the write succeeds. */
+function settle(job) {
+  try {
+    finishJob(job);
+    pending.delete(job.id);
+    return true;
+  } catch (e) {
+    console.error('[director] failed to persist job', job.id, e);
+    if (!pending.has(job.id)) {
+      pending.set(job.id, job);
+      const t = setInterval(() => { if (settle(job)) clearInterval(t); }, 5000);
+      t.unref?.();
+    }
+    return false;
+  }
+}
 
 export async function POST(req) {
   const inv = invite(req);
@@ -57,13 +75,8 @@ export async function POST(req) {
       job.status = 'failed';
       job.logs.push(`ERROR: ${e.message}`);
     }
-    try {
-      finishJob(job); // persists the result and refunds failures exactly once
-    } catch (e) {
-      console.error('[director] failed to persist job', job.id, e); // restart recovery will refund it
-    } finally {
-      live.delete(job.id); // always free the slot
-    }
+    live.delete(job.id); // generation capacity is free as soon as the work has settled
+    settle(job); // persist the result (refunds failures exactly once); retried if the store write fails
   })();
 
   return Response.json({ id: job.id });
@@ -75,9 +88,15 @@ export async function GET(req) {
   const { searchParams } = new URL(req.url);
   const id = searchParams.get('id');
 
-  if (!id) return Response.json({ credits: inv.credits, label: inv.label, jobs: [...listJobs(inv.id), ...[...live.values()].filter((j) => j.inviteId === inv.id)].map(view) });
+  if (!id) {
+    // Merge by id: in-memory objects (live, then pending-finalization) replace stored snapshots, which can be stale.
+    const merged = new Map(listJobs(inv.id).map((j) => [j.id, j]));
+    for (const j of [...pending.values(), ...live.values()]) if (j.inviteId === inv.id) merged.set(j.id, j);
+    const jobs = [...merged.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    return Response.json({ credits: inv.credits, label: inv.label, jobs: jobs.map(view) });
+  }
 
-  const job = live.get(id) || getJob(id);
+  const job = live.get(id) || pending.get(id) || getJob(id);
   if (!job || job.inviteId !== inv.id) return err('Not found', 404); // other users' jobs look nonexistent
 
   if (searchParams.get('download') === '1') {

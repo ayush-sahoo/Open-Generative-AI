@@ -28,10 +28,14 @@ fi
 cd "$INSTALL_DIR"
 
 # Keep an existing admin token across re-runs so invites keep working.
-ADMIN_TOKEN="$(grep -s '^DIRECTOR_ADMIN_TOKEN=' .env | cut -d= -f2- || true)"
+ADMIN_TOKEN="$(grep -s '^DIRECTOR_ADMIN_TOKEN=' .env | cut -d= -f2- | tr -d "\"'" || true)"
 [ -n "$ADMIN_TOKEN" ] || ADMIN_TOKEN="$(openssl rand -hex 24)"
 
+# Lock the file down BEFORE writing secrets (umask only protects newly created files).
 umask 077
+touch .env
+chown root:root .env
+chmod 600 .env
 cat > .env <<ENV
 DOMAIN=$DOMAIN
 MUAPI_API_KEY=$MUAPI_API_KEY
@@ -49,7 +53,7 @@ Done. Open:  https://$DOMAIN/director
 
 Your admin token is stored in $INSTALL_DIR/.env (root-only). It is not printed here.
 Create an invite code for someone (12 credits):
-  cd $INSTALL_DIR && TOKEN=\$(grep '^DIRECTOR_ADMIN_TOKEN=' .env | cut -d= -f2-)
+  cd $INSTALL_DIR && TOKEN=\$(grep '^DIRECTOR_ADMIN_TOKEN=' .env | cut -d= -f2- | tr -d "\"'")
   curl -X POST https://$DOMAIN/api/director/admin -H "x-admin-token: \$TOKEN" \\
     -H 'content-type: application/json' -d '{"label":"Priya","credits":12}'
 MSG
