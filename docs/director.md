@@ -21,7 +21,7 @@ git clone --recurse-submodules <repo> && cd Open-Generative-AI
 cp .env.example .env     # fill in the keys
 docker compose up -d --build   # http://localhost:3001/director
 ```
-Put Caddy/Nginx in front for HTTPS. Back up the `director-data` volume.
+**Security:** the plain `docker compose up` publishes port 3001 over unencrypted HTTP, so invite codes would travel in plaintext. Use it only on your own machine; on any reachable server use the production installer below (HTTPS, app port not published). Back up the `director-data` volume.
 
 ## One-command production install (Ubuntu/Debian VPS)
 
@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/ayush-sahoo/Open-Generative-AI/clau
   DOMAIN=video.example.com MUAPI_API_KEY=your_key bash
 ```
 It installs Docker, clones the repo, writes `.env` (generating `DIRECTOR_ADMIN_TOKEN`), and starts the app behind Caddy with automatic HTTPS
-(`deploy/docker-compose.prod.yml`). It prints your URL, the admin token and a ready-to-run invite command. Re-running updates in place.
+(`deploy/docker-compose.prod.yml`). It prints your URL and a ready-to-run invite command; the admin token stays in `.env` (root-only) and is not printed. Re-running updates in place.
 Ports 80 and 443 must be open. Once this branch is merged, change `BRANCH` (or the URL) to `main`.
 
 ## Manage invites
@@ -54,5 +54,7 @@ curl -X POST ... -d '{"id":"<invite id>","revoked":true}'
 ## Limits
 - Single-process: state is a JSON file, so run one container. A restart fails any in-flight video and refunds it.
 - Users see only their own videos. Invite codes act as passwords, so treat them as such.
+- Aspect ratios: 9:16 and 16:9 (Seedance does not support 1:1). Max 6 clips per video.
+- Finished jobs keep only `final.mp4` on the volume.
 - Audio comes from Seedance's native sound; there is no separate voiceover/music step.
 - No payments: you cover all MuAPI cost. Budget credits per invite accordingly.

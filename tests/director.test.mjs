@@ -72,3 +72,55 @@ test('store: invites, credits, ownership, recovery', async () => {
   assert.equal(s.getJob('j1').status, 'failed');
   assert.equal(s.authInvite(code).credits, 7); // refunded
 });
+
+import { runPipeline } from '../lib/director/pipeline.mjs';
+
+test('fractional shot counts are truncated consistently', () => {
+  assert.equal(buildShots({ brief: 'x', count: 2.5 }).length, 2);
+});
+
+test('store: startJob debits atomically; finishJob refunds a failure exactly once', async () => {
+  process.env.DIRECTOR_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dir-'));
+  const s = await import('../lib/director/store.mjs?t=' + Date.now() + 'b');
+  const { id, code } = s.createInvite({ label: 'T', credits: 3 });
+
+  assert.equal(s.startJob(id, 4, { id: 'big', createdAt: 'x', logs: [] }), false); // can't afford
+  assert.equal(s.getJob('big'), null);
+  assert.equal(s.startJob(id, 3, { id: 'j', createdAt: 'x', logs: [] }), true);
+  assert.equal(s.authInvite(code).credits, 0);
+  assert.equal(s.getJob('j').status, 'running'); // persisted before the pipeline starts
+
+  s.recoverInterrupted(); // simulated crash + restart: refunded once
+  assert.equal(s.authInvite(code).credits, 3);
+  s.finishJob({ ...s.getJob('j'), status: 'failed' }); // late finish after recovery must NOT refund again
+  assert.equal(s.authInvite(code).credits, 3);
+
+  assert.equal(s.startJob(id, 2, { id: 'k', createdAt: 'x', logs: [] }), true);
+  s.finishJob({ ...s.getJob('k'), status: 'failed' });
+  assert.equal(s.authInvite(code).credits, 3); // refunded
+  s.startJob(id, 2, { id: 'm', createdAt: 'x', logs: [] });
+  s.finishJob({ ...s.getJob('m'), status: 'done' });
+  assert.equal(s.authInvite(code).credits, 1); // success keeps the charge
+});
+
+test('pipeline waits for sibling generations to settle before rejecting', async () => {
+  const realFetch = globalThis.fetch, realSet = globalThis.setTimeout;
+  let n = 0, slowDone = false;
+  const polls = {};
+  globalThis.fetch = async (url, init = {}) => {
+    url = String(url);
+    if (init.method === 'POST') return new Response(JSON.stringify({ request_id: 'r' + n++ }));
+    const id = url.match(/predictions\/(r\d+)\//)[1];
+    polls[id] = (polls[id] || 0) + 1;
+    if (id === 'r0') return new Response(JSON.stringify({ status: 'failed', error: 'boom' }));
+    if (polls[id] < 4) return new Response(JSON.stringify({ status: 'processing' }));
+    slowDone = true;
+    return new Response(JSON.stringify({ status: 'completed', outputs: ['https://x/y.png'] }));
+  };
+  globalThis.setTimeout = (f) => realSet(f, 0);
+  try {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pipe-'));
+    await assert.rejects(runPipeline({ key: 'k', dir, brief: 'b', opts: { shots: 3 } }), /boom/);
+    assert.equal(slowDone, true, 'siblings must have settled before the pipeline rejected');
+  } finally { globalThis.fetch = realFetch; globalThis.setTimeout = realSet; }
+});

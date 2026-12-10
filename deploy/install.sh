@@ -18,7 +18,9 @@ command -v git >/dev/null || apt-get install -y git
 command -v openssl >/dev/null || apt-get install -y openssl
 
 if [ -d "$INSTALL_DIR/.git" ]; then
-  git -C "$INSTALL_DIR" fetch origin "$BRANCH" && git -C "$INSTALL_DIR" checkout "$BRANCH" && git -C "$INSTALL_DIR" pull --ff-only origin "$BRANCH"
+  git -C "$INSTALL_DIR" fetch origin "$BRANCH"
+  git -C "$INSTALL_DIR" checkout "$BRANCH"
+  git -C "$INSTALL_DIR" pull --ff-only origin "$BRANCH"
   git -C "$INSTALL_DIR" submodule update --init --recursive
 else
   git clone --recurse-submodules -b "$BRANCH" "$REPO" "$INSTALL_DIR"
@@ -45,8 +47,9 @@ cat <<MSG
 Done. Open:  https://$DOMAIN/director
 (HTTPS may take a minute to issue; DNS for $DOMAIN must point at this server.)
 
-Admin token (keep it secret):  $ADMIN_TOKEN
+Your admin token is stored in $INSTALL_DIR/.env (root-only). It is not printed here.
 Create an invite code for someone (12 credits):
-  curl -X POST https://$DOMAIN/api/director/admin -H "x-admin-token: $ADMIN_TOKEN" \\
+  cd $INSTALL_DIR && TOKEN=\$(grep '^DIRECTOR_ADMIN_TOKEN=' .env | cut -d= -f2-)
+  curl -X POST https://$DOMAIN/api/director/admin -H "x-admin-token: \$TOKEN" \\
     -H 'content-type: application/json' -d '{"label":"Priya","credits":12}'
 MSG
